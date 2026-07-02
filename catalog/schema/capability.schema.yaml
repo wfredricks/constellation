@@ -1,0 +1,196 @@
+# Constellation Capability Catalog — Schema
+# Version: 1.0.0
+# @adopt:catalog-schema-version  [resolved: 1.0.0]
+#
+# Every entry in the Constellation Capability Catalog MUST conform to this schema.
+# Third-party integrators: see ../INTEGRATOR-GUIDE.md for authoring guidance.
+# Constellation maintainers: see schema/GOVERNANCE.md for review and publication process.
+#
+# Fields marked REQUIRED must be present. Fields marked SET-BY-CONSTELLATION
+# must not be authored by the publisher — they are assigned during review.
+
+schema_version: "1.0.0"      # @adopt:catalog-schema-version  [resolved: 1.0.0]
+
+# ── Identity ──────────────────────────────────────────────────────────────────
+
+id: string
+# REQUIRED. Globally unique identifier for this capability.
+# Format: kebab-case, lowercase. e.g. "dwell", "aws-sa-domain-twin"
+# Once published, the id is permanent. Choose carefully.
+
+namespace: string
+# REQUIRED. The namespace this capability claims exclusively across the constellation.
+# Pattern: ^[a-z][a-z0-9-]{1,31}$   e.g. "dwell", "aws-sa"
+#
+# Owning a namespace means:
+#   - All NATS subjects must begin with this prefix:  dwell.*
+#   - All TypeScript types must carry this prefix:    DwellAntiquarian
+#   - All environment variables must carry this prefix: DWELL_*
+#   - All data store names must carry this prefix:    dwell-knowledge-graph
+#
+# The provisioner will REJECT installation if any installed capability
+# already holds this namespace. First registrant owns it.
+
+version: string
+# REQUIRED. Semantic version.  e.g. "1.0.0"
+# Patch bumps: bug fixes, no new provisions.
+# Minor bumps: additive provisions (new agents, events, stores).
+# Major bumps: breaking changes to provisions, requires migration.
+
+kind: string
+# REQUIRED. One of:
+#   experience        — adds agents, data stores, and event subscriptions to the Personal Twin
+#                       (e.g. Dwell: learning experience infrastructure)
+#   domain-twin       — registers a Domain Twin as a BBTool on the Personal Twin's Zipper
+#                       (e.g. AWS SA Twin: expert knowledge domain connection)
+#   foundation-extension — extends core twin infrastructure (reserved; requires constellation approval)
+
+name: string
+# REQUIRED. Human-readable display name shown in onboarding and capability listings.
+# e.g. "Dwell — Guided Learning Experience"
+
+description: string
+# REQUIRED. One paragraph, plain language. Written for the twin subject, not a developer.
+# This is what Donna draws from when describing the capability.
+
+# ── Publisher ─────────────────────────────────────────────────────────────────
+
+publisher:
+  id: string
+  # REQUIRED. Registered publisher identifier assigned by constellation maintainers.
+  # First-party (Credence) publisher id: "credence"
+
+  name: string
+  # REQUIRED. Display name of the publishing organization or individual.
+
+  url: string
+  # OPTIONAL. Publisher's website or documentation home.
+
+  verified: boolean
+  # SET-BY-CONSTELLATION. Do not author this field.
+  # true = publisher identity has been verified by constellation maintainers.
+
+# ── Compatibility ─────────────────────────────────────────────────────────────
+
+requires:
+  foundation: string
+  # REQUIRED. Minimum udt-foundation version this capability is compatible with.
+  # Semver range.  e.g. ">=0.2.0"
+
+  capabilities: []
+  # OPTIONAL. Other capabilities that must already be provisioned before this one.
+  # Format: "id@semver-range"   e.g. ["dwell@>=1.0.0"]
+  # The provisioner will auto-prompt for unmet dependencies during onboarding.
+
+# ── Provisions ────────────────────────────────────────────────────────────────
+# Declare everything this capability adds to the twin.
+# All identifiers MUST carry the capability's namespace prefix.
+
+provides:
+  agents: []
+  # OPTIONAL. Agent class names mounted into the Personal Twin at provisioning time.
+  # Must be namespace-prefixed.   e.g. [DwellAntiquarian, DwellCalibrator]
+
+  events: []
+  # OPTIONAL. NATS subject patterns this capability owns.
+  # All subjects must begin with the declared namespace.
+  # e.g. ["dwell.*", "bb.dwell.*"]
+
+  stores: []
+  # OPTIONAL. Named data stores created at provisioning time.
+  # Must be namespace-prefixed.   e.g. ["dwell-knowledge-graph", "dwell-bloom-state"]
+
+  bbtools: []
+  # OPTIONAL. BBTool identifiers registered on the Zipper.
+  # Used by domain-twin capabilities to connect their service as a BBTool.
+  # e.g. ["aws-sa-expert"]
+
+  api: []
+  # OPTIONAL. REST or RPC endpoint paths exposed by this capability.
+  # e.g. ["/dwell/progress", "/dwell/goals"]
+
+# ── Birthright Compliance ─────────────────────────────────────────────────────
+# Every capability published in the catalog must attest compliance with the
+# Constellation Birthright. These are not checkboxes — they are commitments.
+# A capability found in violation may be delisted.
+
+birthright:
+  version: string
+  # REQUIRED. The birthright schema version this attestation was written against.
+  # e.g. "1.0"
+
+  principles:
+  # REQUIRED. All seven principles must be listed. Do not omit any.
+  - p-productivity    # The capability makes the subject more productive.
+  - p-honesty         # The capability is truthful about what it knows and does not know.
+  - p-discretion      # Private information handled by this capability stays private.
+  - p-diligence       # The capability tracks what matters; nothing falls through the cracks.
+  - p-humility        # The capability serves; it does not impose.
+  - p-safety          # The capability does not act against the subject's interests.
+  - p-artifact        # The capability produces artifacts when output is meant to endure.
+
+  attestation: string
+  # REQUIRED. Publisher's plain-language statement of how this capability
+  # upholds each principle. Be specific. Vague attestations will be returned for revision.
+  # e.g. "Dwell tracks only learning interactions explicitly initiated by the subject.
+  #        No learning data is shared with the Domain Twin publisher or any third party.
+  #        The subject may revoke Dwell at any time and all stores are purged."
+
+# ── Onboarding ────────────────────────────────────────────────────────────────
+# Donna uses these fields to surface capability availability and guide consent.
+# Write all copy for the twin subject — not for a developer.
+
+onboarding:
+  description: string
+  # REQUIRED. What this capability does, in plain language.
+  # Donna draws from this in the onboarding flow.
+
+  donna_anxious: string
+  # REQUIRED. What Donna says when the subject has been asking about or waiting for
+  # this kind of functionality. Should feel like good news being delivered.
+  # e.g. "Good news — your learning guide is ready. Want to set it up?"
+
+  donna_surreptitious: string
+  # REQUIRED. How Donna introduces this capability naturally in context,
+  # when the subject isn't looking for it.
+  # Donna does not announce "I have a feature called Dwell."
+  # She notices what the subject is doing and makes a natural offer.
+  # e.g. "You've been working through a lot of AWS concepts lately —
+  #        would you like me to start tracking where you are and connect you
+  #        with a guide who knows this territory?"
+
+  steps: []
+  # REQUIRED. Ordered list of things the subject is told before giving consent.
+  # Each step is a plain-language statement of what will be added or changed.
+  # e.g.:
+  #   - "I'll add a learning tracker that follows your progress across topics."
+  #   - "A knowledge guide will be available to answer questions in this domain."
+  #   - "Your progress data stays in your twin and is never shared."
+
+  consent_required: boolean
+  # REQUIRED. Must be true. The provisioner will enforce this.
+  # Capabilities may not self-provision without explicit subject consent.
+
+# ── Entitlement ───────────────────────────────────────────────────────────────
+
+entitlement:
+  model: string
+  # REQUIRED. One of:
+  #   constellation-granted  — constellation admin grants rights to specific subjects
+  #   publisher-granted      — publisher controls who gets access (license keys, accounts)
+  #   self-serve             — any authenticated twin subject may provision without prior grant
+
+  revocable_by: []
+  # REQUIRED. Who may revoke this capability from a provisioned twin.
+  # Valid values: "user", "constellation", "publisher"
+  # The subject (user) must always be listed. Capabilities may not be irrevocable by the subject.
+  # e.g. ["user", "constellation"]
+
+  trial: boolean
+  # OPTIONAL. Whether a limited trial is available before full entitlement is required.
+  # Default: false
+
+# ── Versioning ────────────────────────────────────────────────────────────────
+
+changelog: string
+# OPTIONAL. URL to a CHANGELOG.md or inline notes describing what changed in this version.

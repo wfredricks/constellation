@@ -1,0 +1,385 @@
+# Constellation Deployment — Full Twin Constellation
+# Services: NATS, constellation-sig, animator, observer-commons, healer-commons, algo-commons
+# Project name: twin-constellation
+
+name: twin-constellation
+
+services:
+  # ── NATS Message Broker ────────────────────────────────────────────────────
+  nats:
+    image: nats:2.10-alpine
+    container_name: twin-constellation-nats
+    ports:
+      - "4222:4222"  # Client connections
+      - "8222:8222"  # HTTP monitoring
+    command: ["--jetstream", "--store_dir=/data", "--http_port=8222"]
+    volumes:
+      - nats_data:/data
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8222/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  # ── Constellation SIG (Shared Blackboard) ──────────────────────────────────
+  constellation-sig:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: twin-constellation-sig
+    ports:
+      - "3100:3000"  # HTTP API for SIG read/write
+    environment:
+      # SIG mode — standalone PolyGraph service
+      - GRAPH_PROVIDER=polygraph
+      - POLYGRAPH_PATH=/app/data/sig
+      - POLYGRAPH_STORAGE=persistent
+      # No NATS needed for SIG (it's a passive service)
+      # Health/API
+      - UDT_PORT=3000
+      # Node environment
+      - NODE_ENV=production
+    volumes:
+      - constellation_sig_data:/app/data/sig
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ── Animator Twin ───────────────────────────────────────────────────────────
+  animator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: twin-constellation-animator
+    ports:
+      - "3200:3000"
+    environment:
+      # Graph: PolyGraph (local graph for Animator's memory)
+      - GRAPH_PROVIDER=polygraph
+      - POLYGRAPH_PATH=/app/data/graph
+      - POLYGRAPH_STORAGE=persistent
+      # Event bus
+      - NATS_URL=nats://nats:4222
+      # Constellation SIG connection
+      - SIG_URL=http://constellation-sig:3000
+      - SIG_READ_ACCESS=true
+      # Twin identity
+      - TWIN_TYPE=animator
+      - TWIN_NAME=animator
+      - TWIN_ID=animator
+      # Constellation birthright path
+      - CONSTELLATION_BIRTHRIGHT_PATH=/app/constellation/birthright.yaml
+      # FactsIngester (Sorter) wiring — reach the constellation's own Qdrant
+      # and the constellation's LLM proxy. Without these the Sorter falls
+      # back to its naive sentence-splitter (Reader gap 1 + 3).
+      - FACTS_QDRANT_URL=http://qdrant:6333
+      - QDRANT_URL=http://qdrant:6333
+      - LLM_PROXY_URL=http://llm-proxy:4000
+      # Use the real MiniLM embedder (not the hash stub) for live runs.
+      - FACTS_EMBEDDER=minilm
+      # Attention Window: MiniLM-L6-v2 typical short-text cosine distance
+      # is ~0.4-0.6 even for closely-related sentences, so the default
+      # 0.35 was too tight. 0.65 separates same-topic from clear topic-
+      # shifts in live testing.
+      - FACTS_ATTENTION_SHIFT_THRESHOLD=0.65
+      # Health/API
+      - UDT_PORT=3000
+      # Node environment
+      - NODE_ENV=production
+    depends_on:
+      nats:
+        condition: service_healthy
+      constellation-sig:
+        condition: service_healthy
+    volumes:
+      - animator_graph_data:/app/data/graph
+      - ./constellation-birthright.yaml:/app/constellation/birthright.yaml:ro
+      - ./occupation/animator.yaml:/app/occupation/animator.yaml:ro
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ── Observer Commons Twin ──────────────────────────────────────────────────
+  observer-commons:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: twin-constellation-observer-commons
+    ports:
+      - "3201:3000"
+    environment:
+      # Graph: PolyGraph (local graph for Observer Commons)
+      - GRAPH_PROVIDER=polygraph
+      - POLYGRAPH_PATH=/app/data/graph
+      - POLYGRAPH_STORAGE=persistent
+      # Event bus
+      - NATS_URL=nats://nats:4222
+      # Constellation SIG connection (read-only)
+      - SIG_URL=http://constellation-sig:3000
+      - SIG_READ_ACCESS=true
+      # Twin identity
+      - TWIN_TYPE=commons
+      - COMMONS_DOMAIN=observer
+      - TWIN_NAME=observer-commons
+      - TWIN_ID=observer-commons
+      # Health/API
+      - UDT_PORT=3000
+      # Node environment
+      - NODE_ENV=production
+    depends_on:
+      animator:
+        condition: service_healthy
+    volumes:
+      - observer_commons_graph_data:/app/data/graph
+      - ./occupation/commons.yaml:/app/occupation/commons.yaml:ro
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ── Healer Commons Twin (SIG Writer) ───────────────────────────────────────
+  healer-commons:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: twin-constellation-healer-commons
+    ports:
+      - "3202:3000"
+    environment:
+      # Graph: PolyGraph (local graph for Healer Commons)
+      - GRAPH_PROVIDER=polygraph
+      - POLYGRAPH_PATH=/app/data/graph
+      - POLYGRAPH_STORAGE=persistent
+      # Event bus
+      - NATS_URL=nats://nats:4222
+      # Constellation SIG connection (WRITE ACCESS — only writer)
+      - SIG_URL=http://constellation-sig:3000
+      - SIG_READ_ACCESS=true
+      - SIG_WRITE_ACCESS=true
+      # Twin identity
+      - TWIN_TYPE=commons
+      - COMMONS_DOMAIN=healer
+      - TWIN_NAME=healer-commons
+      - TWIN_ID=healer-commons
+      # Health/API
+      - UDT_PORT=3000
+      # Node environment
+      - NODE_ENV=production
+    depends_on:
+      animator:
+        condition: service_healthy
+    volumes:
+      - healer_commons_graph_data:/app/data/graph
+      - ./occupation/commons.yaml:/app/occupation/commons.yaml:ro
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ── Algo Commons Twin ──────────────────────────────────────────────────────
+  algo-commons:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: twin-constellation-algo-commons
+    ports:
+      - "3203:3000"
+    environment:
+      # Graph: PolyGraph (local graph for Algo Commons)
+      - GRAPH_PROVIDER=polygraph
+      - POLYGRAPH_PATH=/app/data/graph
+      - POLYGRAPH_STORAGE=persistent
+      # Event bus
+      - NATS_URL=nats://nats:4222
+      # Constellation SIG connection (read-only)
+      - SIG_URL=http://constellation-sig:3000
+      - SIG_READ_ACCESS=true
+      # Twin identity
+      - TWIN_TYPE=commons
+      - COMMONS_DOMAIN=algo
+      - TWIN_NAME=algo-commons
+      - TWIN_ID=algo-commons
+      # Health/API
+      - UDT_PORT=3000
+      # Node environment
+      - NODE_ENV=production
+    depends_on:
+      animator:
+        condition: service_healthy
+    volumes:
+      - algo_commons_graph_data:/app/data/graph
+      - ./occupation/commons.yaml:/app/occupation/commons.yaml:ro
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ── Qdrant Vector Store (constellation-owned) ────────────────────────
+  # Why: Sorter (FactsIngester) needs a vector DB on the constellation network.
+  # The pre-existing `udt-qdrant` container is leftover from the retired
+  # udt-v01 stack and shouldn't be load-bearing here. We give the
+  # constellation its own Qdrant; the old container can be retired by Bill
+  # later. Animator is tolerant if Qdrant is briefly absent, so no hard dep.
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: twin-constellation-qdrant
+    ports:
+      # Why: host port 6333 is already bound by the legacy `udt-qdrant` container
+      # (out of scope to remove). We pick 6336 on the host for the constellation
+      # Qdrant so smoke tests can hit it without disturbing the legacy stack.
+      # Inside the constellation network, services reach it as `qdrant:6333`.
+      - "6336:6333"  # REST API — host:container
+      - "6337:6334"  # gRPC (unused by the twin today, kept for parity)
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      # Why: Qdrant exposes /healthz (200 when ready). curl is not in the
+      # image; bash is, and the qdrant binary itself can answer via the
+      # readiness endpoint. We shell out to bash + a TCP /dev/tcp probe to
+      # avoid extra dependencies.
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333' >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  # ── LLM Proxy (Hono, OpenAI-compatible → Bedrock) ──────────────────────────
+  # Why: Decision #61 — all twin LLM calls go through this seam. Foundation
+  # code holds no cloud SDKs. Phase 1 backend is Bedrock; vertex/azure/anthropic
+  # are stubbed.
+  llm-proxy:
+    build:
+      context: ./services/llm-proxy
+      dockerfile: Dockerfile
+    container_name: twin-constellation-llm-proxy
+    ports:
+      - "4001:4000"  # host:container — matches default in llm-provider.ts
+    environment:
+      - PORT=4000
+      - LLM_BACKEND=bedrock
+      - AWS_REGION=us-east-1
+      - AWS_PROFILE=ilabs
+      # Explicit paths — the container may not run as root, and the default
+      # SDK lookup (~/.aws) depends on $HOME inside the container which we
+      # can't assume. These overrides bypass that ambiguity.
+      - AWS_SHARED_CREDENTIALS_FILE=/aws/credentials
+      - AWS_CONFIG_FILE=/aws/config
+    volumes:
+      # Mount AWS creds read-only into a fixed path the env vars above point at.
+      - ${HOME}/.aws:/aws:ro
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:4000/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  # ── BangAuth (Identity Provider) ─────────────────────────────────────────────
+  bangauth:
+    build:
+      context: ../bangauth
+      dockerfile: Dockerfile
+    container_name: twin-constellation-bangauth
+    ports:
+      - "3300:3000"  # Login page + auth API
+    environment:
+      - BANGAUTH_PORT=3000
+      - BANGAUTH_ALLOWED_DOMAINS=*
+      - BANGAUTH_MFA_POLICY=off
+      - BANGAUTH_APP_ID=credence-twin-standard
+      - BANGAUTH_APP_NAME=Credence Twin Constellation
+      - NATS_URL=nats://nats:4222
+      - BANGAUTH_REDIRECT_URL=http://localhost:3001
+      - BANGAUTH_API_BASE_URL=http://localhost:3300
+      - BANGAUTH_DEV_CODE=123456
+      - NODE_ENV=development
+    depends_on:
+      nats:
+        condition: service_healthy
+    networks:
+      - constellation-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # ── Twin UI (Next.js SPA) ──────────────────────────────────────────────────
+  twin-ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+    container_name: twin-constellation-ui
+    ports:
+      - "3001:3000"  # User-facing UI
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:3200
+      - NEXT_PUBLIC_AUTH_URL=http://localhost:3300
+      - NODE_ENV=production
+    depends_on:
+      bangauth:
+        condition: service_healthy
+    networks:
+      - constellation-network
+    restart: unless-stopped
+
+# ── Volumes ──────────────────────────────────────────────────────────────────
+volumes:
+  nats_data:
+    driver: local
+  constellation_sig_data:
+    driver: local
+  animator_graph_data:
+    driver: local
+  observer_commons_graph_data:
+    driver: local
+  healer_commons_graph_data:
+    driver: local
+  algo_commons_graph_data:
+    driver: local
+  qdrant_data:
+    driver: local
+
+# ── Networks ─────────────────────────────────────────────────────────────────
+networks:
+  constellation-network:
+    driver: bridge

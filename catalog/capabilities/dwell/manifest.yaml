@@ -1,0 +1,155 @@
+# Dwell — Guided Learning Experience
+# Constellation Capability Catalog Entry
+# @adopt:dwell-version  [resolved: 1.0.0]
+
+schema_version: "1.0.0"
+
+# ── Identity ──────────────────────────────────────────────────────────────────
+
+id: dwell
+namespace: dwell
+version: "1.0.0"            # @adopt:dwell-version  [resolved: 1.0.0]
+kind: experience
+name: "Dwell — Guided Learning Experience"
+description: >
+  Dwell turns your twin into a learning companion. It tracks where you are in
+  any topic you're working through, connects you with expert knowledge when
+  you're ready for it, and quietly notices when you've hit a plateau — then
+  helps you move past it. Dwell doesn't push a curriculum at you. It watches
+  what you're already doing and deepens it.
+
+# ── Publisher ─────────────────────────────────────────────────────────────────
+
+publisher:
+  id: credence
+  name: Credence Solutions
+  url: https://credence-llc.com
+  verified: true             # SET-BY-CONSTELLATION
+
+# ── Compatibility ─────────────────────────────────────────────────────────────
+
+requires:
+  foundation: ">=0.2.0"
+  capabilities: []           # Dwell has no capability dependencies — it is the base layer
+
+# ── Provisions ────────────────────────────────────────────────────────────────
+
+provides:
+  agents:
+    - DwellAntiquarian       # Reads and snapshots the subject's current knowledge state from the BB
+    - DwellCalibrator        # Computes Bloom's current altitude from evidence
+    - DwellSurveyor          # Maps knowledge graph topology and gap distance
+    - DwellGatekeeper        # Validates readiness before Domain Twin calls are made
+    - DwellBridge            # Detects learning plateaus; initiates Domain Twin engagement
+    - DwellAnswerAgent       # Evaluates Domain Twin contributions; posts assessed answers to BB
+    - DwellCultivatorPersonal # Tracks subject-level growth signals and outcome evidence
+
+  events:
+    - "dwell.*"              # All inter-twin Dwell events
+    - "bb.dwell.*"           # Dwell-owned intra-twin BB events
+
+  stores:
+    - dwell-bloom-state      # Per-subject Bloom's altitude and evidence records
+    - dwell-goal-graph       # Subject's active learning goals and progress
+
+  bbtools: []                # Dwell mounts agents, not BBTools. Domain Twins register their own.
+
+  api:
+    - "/dwell/progress"      # Subject's current learning state across active goals
+    - "/dwell/goals"         # Active, paused, and completed learning goals
+
+# ── Birthright Compliance ─────────────────────────────────────────────────────
+
+birthright:
+  version: "1.0"
+  principles:
+    - p-productivity
+    - p-honesty
+    - p-discretion
+    - p-diligence
+    - p-humility
+    - p-safety
+    - p-artifact
+
+  attestation: >
+    Dwell makes the subject more productive by reducing the friction between
+    wanting to learn something and actually advancing in it. It does not
+    generate busywork or fabricate progress.
+
+    Dwell is honest about what it knows. When the Calibrator has insufficient
+    evidence to determine the subject's current level, it says so rather than
+    guessing. When a Domain Twin does not have an answer, Dwell reports the gap
+    rather than filling it with speculation.
+
+    Dwell's learning data — bloom states, goal graphs, evidence records — stays
+    in the subject's twin. It is never transmitted to a Domain Twin publisher,
+    Credence, or any third party. Domain Twins receive only the minimum context
+    needed to answer a question; they do not receive the subject's full profile.
+
+    Dwell is diligent. The Bridge detects plateaus reliably. The Calibrator
+    updates evidence on every relevant interaction. Nothing the subject has
+    learned is silently forgotten.
+
+    Dwell does not push. It observes what the subject is already doing and
+    deepens it. The subject controls their learning goals and may pause or
+    remove Dwell at any time. Dwell does not suggest goals the subject has
+    not expressed interest in.
+
+    Dwell cannot be directed against the subject. Domain Twin connections are
+    mediated by the Gatekeeper and the subject's own readiness signals.
+    No external party can use Dwell to push content into the subject's twin
+    without the subject's active engagement.
+
+    Dwell produces artifacts. Learning progress reports, plateau analyses,
+    and Domain Twin session summaries are written as durable records in the
+    subject's twin, not held only in session memory.
+
+# ── Onboarding ────────────────────────────────────────────────────────────────
+
+onboarding:
+  description: >
+    Dwell adds a learning layer to your twin. It quietly tracks your progress
+    across topics you're working through, figures out where you actually are
+    (not just where you think you are), and connects you with expert knowledge
+    when you hit a wall. When you keep covering the same ground without moving
+    forward, Dwell notices — and brings in help. Your learning data stays in
+    your twin.
+
+  donna_anxious: >
+    Good news — your learning guide is ready. Dwell is now available to you.
+    It'll track your progress, notice when you're stuck, and connect you with
+    the right expertise when you need it. Want to set it up?
+
+  donna_surreptitious: >
+    You've been working through a lot of this lately. Want me to start keeping
+    track of where you are — so when you come back to it, you're not starting
+    from scratch? I can also connect you with a guide who knows this territory
+    well when you hit a wall.
+
+  steps:
+    - "I'll add a learning tracker to your twin that follows your progress across
+       topics you're actively working through."
+    - "I'll set up a knowledge-level model so I can tell where you actually are,
+       not just what you've been exposed to."
+    - "When you hit a plateau, I'll connect you with a domain expert guide
+       (you choose which domains). They'll answer questions and help you move forward."
+    - "Your learning data — progress, evidence, goals — stays in your twin.
+       Expert guides receive only what's needed to answer your question."
+    - "You can pause or remove Dwell at any time. Your progress records are
+       yours and won't be deleted unless you ask."
+
+  consent_required: true
+
+# ── Entitlement ───────────────────────────────────────────────────────────────
+
+entitlement:
+  model: constellation-granted
+  revocable_by:
+    - user
+    - constellation
+  trial: false
+
+# ── Versioning ────────────────────────────────────────────────────────────────
+
+changelog: "Initial release. Defines the Dwell experience capability and establishes
+  the Constellation Capability Catalog format."
